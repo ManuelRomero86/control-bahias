@@ -5,40 +5,72 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Estatus de Bahía</title>
     <style>
-        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; background-color: #f4f7f6; }
-        .card { background: white; padding: 30px; border-radius: 20px; box-shadow: 0 10px 20px rgba(0,0,0,0.1); text-align: center; width: 90%; max-width: 400px; }
-        h1 { color: #2c3e50; font-size: 1.5em; margin-bottom: 10px; }
-        #statusBox { padding: 20px; color: white; font-weight: bold; font-size: 22px; border-radius: 12px; margin-top: 15px; text-transform: uppercase; }
+        * { box-sizing: border-box; }
+        html, body { height: 100%; margin: 0; }
+        /* Pantalla completa: el color de fondo ES el estatus, legible a distancia */
+        body { font-family: system-ui, sans-serif; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; color: #fff; background: #7f8c8d; transition: background .4s; user-select: none; -webkit-user-select: none; padding: 4vmin; }
+        h1 { font-size: clamp(2rem, 8vw, 6rem); margin: 0 0 3vmin; }
+        #status { font-size: clamp(2.5rem, 12vw, 9rem); font-weight: 800; text-transform: uppercase; line-height: 1.1; }
+        #meta { position: fixed; bottom: 2vmin; font-size: clamp(1rem, 2.5vw, 1.6rem); opacity: .85; }
+        body.offline #meta { background: #c0392b; padding: .3em .8em; border-radius: .5em; opacity: 1; }
     </style>
 </head>
 <body>
-    <div class="card">
-        <h1 id="bahiaNombre">Cargando...</h1>
-        <div id="statusBox">Cargando...</div>
-    </div>
+    <h1 id="bahia">Cargando...</h1>
+    <div id="status">...</div>
+    <div id="meta"></div>
 
     <script>
-        const params = new URLSearchParams(window.location.search);
-        const id = decodeURIComponent(params.get('id')); 
-        // Aquí quitamos "Bahía " para que solo muestre el ID
-        document.getElementById('bahiaNombre').innerText = id;
+        const POLL_MS = 15000;
+        const $ = id => document.getElementById(id);
+        const bahia = new URLSearchParams(location.search).get('id'); // ya viene decodificado
 
-        fetch('estatus.json?nocache=' + new Date().getTime())
-            .then(response => response.json())
-            .then(data => {
-                const info = data[id];
-                const box = document.getElementById('statusBox');
-                if(info) {
-                    box.innerText = info.estatus;
-                    if(info.estatus.includes("Libre")) box.style.backgroundColor = "#7f8c8d";
-                    else if(info.estatus.includes("surtido")) box.style.backgroundColor = "#3498db";
-                    else if(info.estatus.includes("validacion")) box.style.backgroundColor = "#f1c40f";
-                    else box.style.backgroundColor = "#27ae60";
-                } else {
-                    box.innerText = "Bahía no encontrada";
-                    box.style.backgroundColor = "#e74c3c";
-                }
-            });
+        // Sin acentos y en minúsculas, para que "Devolución" y "devolucion" coincidan
+        const norm = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+        const COLORES = [ // [fragmento, color]; el primero que coincida gana
+            ['libre', '#7f8c8d'],
+            ['surtimiento', '#2980b9'],
+            ['validacion', '#d4a017'],
+            ['devolucion', '#d35400'],
+        ];
+        const COLOR_DEFAULT = '#27ae60'; // p. ej. "Proceso ruteo"
+
+        function pintar(texto, color, offline) {
+            $('status').textContent = texto;
+            document.body.style.background = color;
+            document.body.classList.toggle('offline', offline);
+        }
+
+        async function actualizar() {
+            try {
+                const r = await fetch('estatus.json?t=' + Date.now(), { cache: 'no-store' });
+                if (!r.ok) throw new Error(r.status);
+                const info = (await r.json())[bahia];
+                if (!info) return pintar('Bahía no encontrada', '#c0392b', false);
+                const n = norm(info.estatus);
+                const color = (COLORES.find(([k]) => n.includes(k)) || [, COLOR_DEFAULT])[1];
+                pintar(info.estatus, color, false);
+                $('meta').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-MX');
+            } catch (e) {
+                // Conserva el último estatus visible pero avisa que está desactualizado
+                document.body.classList.add('offline');
+                $('meta').textContent = 'Sin conexión: dato desactualizado';
+            }
+        }
+
+        $('bahia').textContent = bahia || 'Falta ?id=';
+        if (bahia) {
+            actualizar();
+            setInterval(actualizar, POLL_MS);
+            // Al despertar la tablet, refresca de inmediato
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) actualizar(); });
+            // Evita que la pantalla se apague (si el navegador lo permite)
+            const wake = () => navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+            wake();
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+        } else {
+            pintar('Abre con ?id=Recibo Bahia 1', '#c0392b', false);
+        }
     </script>
 </body>
 </html>
