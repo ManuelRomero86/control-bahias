@@ -250,7 +250,6 @@ nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-spac
 <div id="toast" hidden></div>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 const K='finanzasCasa.v1';
 const $=s=>document.querySelector(s);
@@ -855,6 +854,8 @@ const fd=d=>`${d.slice(8)}/${d.slice(5,7)}`;
 let DL=null;(async()=>{try{DL=await window.claude?.use('downloads')}catch(e){}})();
 function descarga(o){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([o.data]));a.download=o.filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
 async function xls(){
+  // XLSX pesa ~900 KB: se descarga solo al exportar, no al abrir la app
+  if(!window.XLSX)await new Promise(ok=>{const e=document.createElement('script');e.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';e.onload=e.onerror=ok;document.head.appendChild(e)});
   if(!window.XLSX){toast('No cargó el generador de Excel; revisa tu conexión');return}
   const nc=id=>S.cards.find(c=>c.id==id)?.n||'',TIPO={g:'Gasto',i:'Ingreso',p:'Pago a tarjeta',x:'Interés o cargo',r:'Retiro a efectivo'};
   const T=[...S.tx].sort((a,b)=>a.f.localeCompare(b.f)),meses=[...new Set(T.map(t=>t.f.slice(0,7)))];
