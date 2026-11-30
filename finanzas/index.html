@@ -1029,7 +1029,7 @@ function vPlan(){
   <button class="b" data-a="pideAs" style="width:100%;margin-top:10px" ${as.busy||(ui.ai.ready&&!SAMPLE)?'disabled':''}>${as.busy?'Pensando...':'Analizar mis gastos con IA'}</button>
   ${as.err?`<div class="al bad" style="margin-top:12px"><i></i><span>${esc(as.err)}</span></div>`:''}
   ${as.text||as.busy?`<div id="asTxt" style="white-space:pre-wrap;margin-top:12px">${esc(as.text)}</div>`:''}
-  <div class="note" style="margin-top:10px">Orientación general con tus datos. No es asesoría financiera profesional. Usa tu propia cuenta de Claude.</div></div>
+  <div class="note" style="margin-top:10px">Orientación general con tus datos. No es asesoría financiera profesional. ${window.claude?'Usa tu propia cuenta de Claude.':'Usa la API de Anthropic.'}</div></div>
   </div></div>`;
 }
 function vAju(){
@@ -1065,8 +1065,27 @@ function vAju(){
 }
 // asistente IA: texto o foto de ticket -> movimientos (capacidad "sample" de claude.ai, usa la cuenta del que abre la pagina)
 let SAMPLE=null;
-(async()=>{try{SAMPLE=await window.claude?.use('sample');if(SAMPLE){const l=await SAMPLE.limits().catch(()=>null);ui.ai.photo=!!l?.images}}catch(e){}ui.ai.ready=true;if(ui.tab=='ia'&&!ui.ai.busy)render()})();
-const aiErr={not_granted:'No diste permiso para que la página use Claude. Recarga y acepta el aviso.',rate_limited:'Demasiadas consultas seguidas. Espera un momento.',invalid_json:'No pude entender la respuesta. Escríbelo más claro o prueba otra foto.',image_rejected:'La foto no sirve (formato o tamaño). Prueba con otra.',refused:'No pude procesar eso. Cambia el texto o la foto.'};
+// en la web (fuera de claude.ai) la IA va por la función "ia" de Supabase, con la misma forma de uso
+async function fotoB64(f){
+  const img=await createImageBitmap(f),k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');
+  c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.85).split(',')[1];
+}
+async function webSample(prompt,o={}){
+  const fail=code=>{throw Object.assign(new Error(code),{code})};
+  if(!SB)fail('sin_sesion');
+  let image;if(o.images?.[0])try{image=await fotoB64(o.images[0])}catch(e){fail('image_rejected')}
+  const{data,error}=await SB.functions.invoke('ia',{body:{prompt,image,quick:o.modelTier=='quick'}});
+  if(error){let code;try{code=(await error.context.json()).code}catch(e){}fail(code||'sin_funcion')}
+  return{text:data.text};
+}
+webSample.json=async(prompt,o)=>{
+  const t=(await webSample(prompt,o)).text;
+  try{return JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1))}catch(e){throw Object.assign(e,{code:'invalid_json'})}
+};
+webSample.limits=async()=>({images:true});
+(async()=>{try{SAMPLE=window.claude?await window.claude.use('sample'):webSample;if(SAMPLE){const l=await SAMPLE.limits().catch(()=>null);ui.ai.photo=!!l?.images}}catch(e){}ui.ai.ready=true;if(ui.tab=='ia'&&!ui.ai.busy)render()})();
+const aiErr={not_allowed:'Tu usuario no está autorizado para usar la IA (revisa ALLOWED_EMAIL en Supabase).',bad_key:'La clave de la API de Anthropic no es válida.',api_error:'La API de Anthropic devolvió un error. Revisa tu saldo y vuelve a intentar.',sin_funcion:'No pude conectar con la función "ia" de Supabase.',sin_sesion:'Inicia sesión para usar la IA.',not_granted:'No diste permiso para que la página use Claude. Recarga y acepta el aviso.',rate_limited:'Demasiadas consultas seguidas. Espera un momento.',invalid_json:'No pude entender la respuesta. Escríbelo más claro o prueba otra foto.',image_rejected:'La foto no sirve (formato o tamaño). Prueba con otra.',refused:'No pude procesar eso. Cambia el texto o la foto.'};
 function aiPrompt(txt,pend){
   const cards=S.cards.map(c=>({id:c.id,nombre:c.n})),pe=pend.map(x=>({clave:x.key,nombre:x.label,monto:x.m,tipo:x.t=='i'?'ingreso':'pago',quincena:x.key.split('|')[0]}));
   return`Eres el asistente de una app de finanzas personales en México (pesos MXN). Hoy es ${today()}.
@@ -1224,7 +1243,6 @@ function vCon(){
   <div class="note" style="margin-top:8px">Salida incluye compras con tarjeta de crédito: el dinero sale cuando pagas la tarjeta. Toca un renglón para editarlo.</div></div></div><button class="b fab" data-a="newtx" aria-label="Nuevo movimiento">+</button>`;
 }
 const TABS=[['con','Cuentas',vCon,'book'],['res','Resumen',vRes,'home'],['mov','Movimientos',vMov,'list'],['ia','IA',vIA,'spark'],['tar','Tarjetas',vTar,'card'],['plan','Asesor',vPlan,'trend'],['aju','Ajustes',vAju,'gear']];
-if(!window.claude)TABS.splice(TABS.findIndex(t=>t[0]=='ia'),1);
 function render(){
   $('#app').innerHTML=(saveOk?'':'<div class="al bad"><i></i><span><b>No se están guardando tus datos</b><br>Este navegador bloquea el almacenamiento. Lo que captures se perderá al cerrar. Abre la página en Chrome o Safari normal (no en modo privado) y exporta un respaldo en Ajustes.</span></div>')+TABS.find(t=>t[0]==ui.tab)[2]();
   $('#app').className='t-'+ui.tab;

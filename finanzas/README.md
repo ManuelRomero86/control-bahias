@@ -42,8 +42,16 @@ En GitHub, entra a **Settings > Pages**, elige la rama donde esté esta carpeta 
 - **Cerrar sesión** borra los datos de ese dispositivo (siguen en tu cuenta).
 
 ## Diferencias con la versión dentro de Claude
-- No incluye la pestaña **IA** ni la pregunta al asesor con IA: esas funciones usan Claude y solo existen dentro de claude.ai.
+- La IA usa la API de Anthropic (se cobra por uso) a través de una función de Supabase.
 - Sí incluye todo lo demás, incluida la descarga a Excel.
+
+## Activar la IA (una sola vez)
+1. En <https://platform.claude.com> crea una clave de API, carga saldo y fija un límite de gasto.
+2. Supabase > **Edge Functions > Secrets**: agrega `ANTHROPIC_API_KEY` (tu clave) y `ALLOWED_EMAIL` (el correo con el que entras a la app).
+3. Supabase > **Edge Functions > Deploy a new function > Via Editor**: nombre `ia`, pega `supabase/functions/ia/index.ts` y publica.
+4. En los ajustes de la función, desactiva **Verify JWT with legacy secret** (la función valida tu sesión y tu correo por sí misma).
+
+La clave de API **nunca** va en `config.js` ni en el repositorio.
 
 ## Seguridad
 - La tabla tiene seguridad por fila: una cuenta no puede leer ni escribir datos de otra.
