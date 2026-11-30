@@ -935,7 +935,7 @@ Datos: ${snapAs(A)}
 ${a.q.trim()?'Pregunta de la persona: '+a.q.trim():'Analiza mis gastos: cuánto puedo gastar, en qué gasto más, qué recortar, qué suscripciones o pagos recurrentes ves y 3 consejos concretos.'}`,
       {modelTier:'default',cache:false,onText:({text})=>{a.text=text;const el=$('#asTxt');if(el)el.textContent=text}});
     a.text=r.text;
-  }catch(e){a.err=aiErr[e?.code]||'No se pudo consultar a Claude. Intenta de nuevo.'}
+  }catch(e){a.err=aiErr[e?.code]||'No se pudo consultar a la IA. Intenta de nuevo.'}
   a.busy=false;render();
 }
 function payCard(id,m){
@@ -1029,7 +1029,7 @@ function vPlan(){
   <button class="b" data-a="pideAs" style="width:100%;margin-top:10px" ${as.busy||(ui.ai.ready&&!SAMPLE)?'disabled':''}>${as.busy?'Pensando...':'Analizar mis gastos con IA'}</button>
   ${as.err?`<div class="al bad" style="margin-top:12px"><i></i><span>${esc(as.err)}</span></div>`:''}
   ${as.text||as.busy?`<div id="asTxt" style="white-space:pre-wrap;margin-top:12px">${esc(as.text)}</div>`:''}
-  <div class="note" style="margin-top:10px">Orientación general con tus datos. No es asesoría financiera profesional. ${window.claude?'Usa tu propia cuenta de Claude.':'Usa la API de Anthropic.'}</div></div>
+  <div class="note" style="margin-top:10px">Orientación general con tus datos. No es asesoría financiera profesional. ${window.claude?'Usa tu propia cuenta de Claude.':'Usa la API de DeepSeek.'}</div></div>
   </div></div>`;
 }
 function vAju(){
@@ -1075,7 +1075,7 @@ async function webSample(prompt,o={}){
   const fail=code=>{throw Object.assign(new Error(code),{code})};
   if(!SB)fail('sin_sesion');
   let image;if(o.images?.[0])try{image=await fotoB64(o.images[0])}catch(e){fail('image_rejected')}
-  const{data,error}=await SB.functions.invoke('ia',{body:{prompt,image,quick:o.modelTier=='quick'}});
+  const{data,error}=await SB.functions.invoke('ia',{body:{prompt,image}});
   if(error){let code;try{code=(await error.context.json()).code}catch(e){}fail(code||'sin_funcion')}
   return{text:data.text};
 }
@@ -1085,7 +1085,7 @@ webSample.json=async(prompt,o)=>{
 };
 webSample.limits=async()=>({images:true});
 (async()=>{try{SAMPLE=window.claude?await window.claude.use('sample'):webSample;if(SAMPLE){const l=await SAMPLE.limits().catch(()=>null);ui.ai.photo=!!l?.images}}catch(e){}ui.ai.ready=true;if(ui.tab=='ia'&&!ui.ai.busy)render()})();
-const aiErr={not_allowed:'Tu usuario no está autorizado para usar la IA (revisa ALLOWED_EMAIL en Supabase).',bad_key:'La clave de la API de Anthropic no es válida.',api_error:'La API de Anthropic devolvió un error. Revisa tu saldo y vuelve a intentar.',sin_funcion:'No pude conectar con la función "ia" de Supabase.',sin_sesion:'Inicia sesión para usar la IA.',not_granted:'No diste permiso para que la página use Claude. Recarga y acepta el aviso.',rate_limited:'Demasiadas consultas seguidas. Espera un momento.',invalid_json:'No pude entender la respuesta. Escríbelo más claro o prueba otra foto.',image_rejected:'La foto no sirve (formato o tamaño). Prueba con otra.',refused:'No pude procesar eso. Cambia el texto o la foto.'};
+const aiErr={not_allowed:'Tu usuario no está autorizado para usar la IA (revisa ALLOWED_EMAIL en Supabase).',bad_key:'La clave de la API de DeepSeek no es válida.',no_balance:'Tu cuenta de DeepSeek no tiene saldo.',api_error:'La API de DeepSeek devolvió un error. Vuelve a intentar.',sin_funcion:'No pude conectar con la función "ia" de Supabase.',sin_sesion:'Inicia sesión para usar la IA.',not_granted:'No diste permiso para que la página use Claude. Recarga y acepta el aviso.',rate_limited:'Demasiadas consultas seguidas. Espera un momento.',invalid_json:'No pude entender la respuesta. Escríbelo más claro o prueba otra foto.',image_rejected:'La foto no sirve (formato o tamaño). Prueba con otra.',refused:'No pude procesar eso. Cambia el texto o la foto.'};
 function aiPrompt(txt,pend){
   const cards=S.cards.map(c=>({id:c.id,nombre:c.n})),pe=pend.map(x=>({clave:x.key,nombre:x.label,monto:x.m,tipo:x.t=='i'?'ingreso':'pago',quincena:x.key.split('|')[0]}));
   return`Eres el asistente de una app de finanzas personales en México (pesos MXN). Hoy es ${today()}.
@@ -1172,7 +1172,7 @@ async function aiSend(){
     const seen={};a.props.forEach(p=>{if(p.t!='g')return;const k=clave(p.d);if(!k)return;if(seen[k])p.c=seen[k];else seen[k]=p.c;const cd=S.cards.find(x=>x.id==p.card);p.det=`Gasto · ${p.c}${cd?' · '+cd.n:''}`});
     a.nota=String(r?.nota||'');if(AIMSG){a.nota=(a.nota?a.nota+' ':'')+AIMSG;AIMSG=''}
     if(!a.props.length)a.err=a.nota||'No encontré movimientos en eso. Intenta con más detalle.';
-  }catch(e){a.err=aiErr[e?.code]||'No se pudo consultar a Claude. Intenta de nuevo.'}
+  }catch(e){a.err=aiErr[e?.code]||'No se pudo consultar a la IA. Intenta de nuevo.'}
   a.busy=false;render();
 }
 function aiSave(modo){

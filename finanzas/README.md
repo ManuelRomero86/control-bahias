@@ -42,12 +42,12 @@ En GitHub, entra a **Settings > Pages**, elige la rama donde esté esta carpeta 
 - **Cerrar sesión** borra los datos de ese dispositivo (siguen en tu cuenta).
 
 ## Diferencias con la versión dentro de Claude
-- La IA usa la API de Anthropic (se cobra por uso) a través de una función de Supabase.
+- La IA usa la API de DeepSeek (se cobra por uso) a través de una función de Supabase.
 - Sí incluye todo lo demás, incluida la descarga a Excel.
 
 ## Activar la IA (una sola vez)
-1. En <https://platform.claude.com> crea una clave de API, carga saldo y fija un límite de gasto.
-2. Supabase > **Edge Functions > Secrets**: agrega `ANTHROPIC_API_KEY` (tu clave) y `ALLOWED_EMAIL` (el correo con el que entras a la app).
+1. En <https://platform.deepseek.com> crea una clave de API, y carga solo el saldo que estés dispuesto a gastar.
+2. Supabase > **Edge Functions > Secrets**: agrega `DEEPSEEK_API_KEY` (tu clave) y `ALLOWED_EMAIL` (el correo con el que entras a la app).
 3. Supabase > **Edge Functions > Deploy a new function > Via Editor**: nombre `ia`, pega `supabase/functions/ia/index.ts` y publica.
 4. En los ajustes de la función, desactiva **Verify JWT with legacy secret** (la función valida tu sesión y tu correo por sí misma).
 

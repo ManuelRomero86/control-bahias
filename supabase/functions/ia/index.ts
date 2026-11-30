@@ -1,5 +1,5 @@
-// Función "ia": recibe el texto (y foto opcional) de la app y consulta la API de Anthropic.
-// La clave vive SOLO en los secretos de Supabase: ANTHROPIC_API_KEY y ALLOWED_EMAIL.
+// Función "ia": recibe el texto (y foto opcional) de la app y consulta la API de DeepSeek (formato Anthropic).
+// La clave vive SOLO en los secretos de Supabase: DEEPSEEK_API_KEY y ALLOWED_EMAIL.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.45.4';
 
 const cors = {
@@ -23,7 +23,7 @@ Deno.serve(async (req: Request) => {
 
   let body;
   try { body = await req.json(); } catch { return out(400, { code: 'bad_request' }); }
-  const { prompt, image, quick } = body || {};
+  const { prompt, image } = body || {};
   if (typeof prompt !== 'string' || !prompt || prompt.length > 60000 || (image && String(image).length > 5_000_000))
     return out(400, { code: 'bad_request' });
 
@@ -31,22 +31,22 @@ Deno.serve(async (req: Request) => {
   if (image) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } });
   content.push({ type: 'text', text: prompt });
 
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
+  const r = await fetch('https://api.deepseek.com/anthropic/v1/messages', {
     method: 'POST',
     headers: {
-      'x-api-key': Deno.env.get('ANTHROPIC_API_KEY') || '',
-      'anthropic-version': '2023-06-01',
+      'x-api-key': Deno.env.get('DEEPSEEK_API_KEY') || '',
       'content-type': 'application/json',
     },
     body: JSON.stringify({
-      model: quick ? 'claude-haiku-5-5' : 'claude-sonnet-5-5',
+      model: 'deepseek-flash', // lee texto y fotos
+      thinking: { type: 'disabled' }, // más rápido y barato
       max_tokens: 8000,
       messages: [{ role: 'user', content }],
     }),
   });
   if (!r.ok) {
-    console.error('Anthropic', r.status, await r.text());
-    return out(502, { code: r.status === 429 ? 'rate_limited' : r.status === 401 ? 'bad_key' : 'api_error' });
+    console.error('DeepSeek', r.status, await r.text());
+    return out(502, { code: r.status === 429 ? 'rate_limited' : r.status === 401 ? 'bad_key' : r.status === 402 ? 'no_balance' : 'api_error' });
   }
   const j = await r.json();
   if (j.stop_reason === 'refusal') return out(422, { code: 'refused' });
