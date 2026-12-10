@@ -304,6 +304,7 @@ async function push(){
   dbBusy=false}
 async function pull(first){
   if(!SB||!USER||dbBusy)return;
+  cargaBandeja();
   try{
     const{data,error}=await SB.from('finanzas').select('data,updated_at').eq('user_id',USER.id).maybeSingle();
     if(error)throw error;
@@ -355,7 +356,7 @@ async function cerrarSesion(){
   if(dirty()){await push();if(dirty()){toast('Hay cambios sin sincronizar. Conéctate a internet antes de cerrar sesión.');return}}
   try{await SB.auth.signOut()}catch(e){}
   try{localStorage.removeItem(K);localStorage.removeItem(K+'.uid');dirty(false)}catch(e){}
-  USER=null;lastUid=null;S=load();render();showAuth('','in')}
+  USER=null;lastUid=null;BANDEJA=[];BAND_SIG='';S=load();render();showAuth('','in')}
 async function initCloud(){
   if(!(window.supabase&&CFG.url&&CFG.key)){showAuth('Falta configurar la nube: abre config.js y pega la URL y la clave de tu proyecto Supabase.','in');return}
   showAuth('','load');
@@ -563,8 +564,8 @@ function dupBox(dups,btns){
   d.querySelectorAll('button').forEach(el=>el.onclick=()=>{d.close();const f=btns[+el.dataset.i][1];if(f)f()});
   d.showModal();
 }
-function editTx(t){
-  const v=t?{...t,card:t.efe?'efe':t.vale?'vale':t.card}:{t:'g',f:today(),d:'',c:'Comida',m:'',card:''};
+function editTx(t,pre,bid){
+  const v=t?{...t,card:t.efe?'efe':t.vale?'vale':t.card}:{t:'g',f:today(),d:'',c:'Comida',m:'',card:'',...pre};
   ask(t?'Editar movimiento':'Nuevo movimiento',v=>[
     {k:'t',l:'Tipo',t:'sel',re:1,o:[['g','Gasto'],['i','Ingreso'],['p','Pago a tarjeta'],['x','Interés o cargo de tarjeta'],['r','Retiro de cajero (a efectivo)']]},
     {k:'m',l:'Monto',t:'number',r:1},
@@ -578,13 +579,38 @@ function editTx(t){
     if(v.t=='i'||v.t=='r'||efe||vale)v.card='';
     const x={id:t?.id||uid(),t:v.t,f:v.f,d:v.d,m:num(v.m),c:v.t=='p'?'Pago tarjeta':v.t=='x'?'Interés y cargos':v.t=='r'?'Retiro a efectivo':v.c,card:v.card||'',efe:efe||undefined,vale:vale||undefined};
     if(!t&&esSueldo(x)&&S.tx.some(z=>esSueldo(z)&&pk(z.f)==pk(x.f))){toast('Ya registraste el sueldo de esa quincena');return false}
-    if(!t){const z=dupDe(x);if(z){dupBox([z],[['Cancelar',null],['Guardar de todos modos',()=>{S.tx.push(x);ui.p=pk(x.f);save()}]]);return false}}
+    if(!t){const z=dupDe(x);if(z){dupBox([z],[['Cancelar',null],['Guardar de todos modos',()=>{S.tx.push(x);ui.p=pk(x.f);save();bandejaHecha(bid)}]]);return false}}
     const oc=t?t.c:null;
     if(t)Object.assign(t,x);else S.tx.push(x);
     if(t&&x.t=='g'&&!x.mk&&oc!=x.c){const k=clave(x.d);let n=0;if(k)S.tx.forEach(z=>{if(z!==t&&z.t=='g'&&!z.mk&&clave(z.d)==k&&z.c!=x.c){z.c=x.c;n++}});if(n)toast('Categoría actualizada en '+(n+1)+' movimientos iguales')}
-    ui.p=pk(x.f);save();
+    ui.p=pk(x.f);save();bandejaHecha(bid);
   },t&&(()=>{S.tx=S.tx.filter(x=>x!=t);save()}));
 }
+// ---- bandeja del banco: los SMS que manda tu Atajo del iPhone llegan a la tabla movimientos_atajo; aquí se revisan y se registran ----
+let BANDEJA=[],BAND_SIG='';
+const MESN=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function parseSms(t,creado){
+  const s=String(t||''),n=nz(s);
+  const m=/\$\s*([\d,]+(?:\.\d{1,2})?)/.exec(s),monto=m?parseFloat(m[1].replace(/,/g,'')):0;
+  const cta=(/\*\s?(\d{4})/.exec(s)||[])[1]||'';
+  const ing=/abono|deposito|recibiste|te enviaron|transferencia recibida/.test(n)&&!/cargo/.test(n);
+  const d=/(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre) de (\d{4})/.exec(n);
+  const f=d?d[3]+'-'+pad(MESN.indexOf(d[2])+1)+'-'+pad(+d[1]):(creado?new Date(creado).toLocaleDateString('sv'):today());
+  const donde=(/(?:compra|pago|consumo)\s+(?:en|a)\s+(.{3,40}?)(?=\s+(?:por|con|de)\s|[.,\n$*]|$)/i.exec(s)||[])[1];
+  return{t:ing?'i':'g',m:monto,f,d:donde?donde.trim():(ing?'Abono':'Cargo')+' bancario'+(cta?' *'+cta:''),c:ing?'Dinero extra':'Otros',card:'',cta}
+}
+async function cargaBandeja(){
+  if(!SB||!USER)return;
+  try{const{data,error}=await SB.from('movimientos_atajo').select('id,texto,creado').order('id');if(error)return;
+    const sig=data.map(r=>r.id).join(',');if(sig===BAND_SIG)return;BAND_SIG=sig;
+    BANDEJA=data.map(r=>({id:r.id,texto:r.texto,creado:r.creado,p:parseSms(r.texto,r.creado)}));
+    if(!$('#dlg').open)render()}catch(e){}}
+async function borraBandeja(id){
+  try{const{error}=await SB.from('movimientos_atajo').delete().eq('id',id);if(error)throw error;
+    BANDEJA=BANDEJA.filter(r=>r.id!=id);BAND_SIG=BANDEJA.map(r=>r.id).join(',');render()}
+  catch(e){toast('No se pudo quitar de la bandeja. Revisa tu conexión.')}}
+const bandejaHecha=id=>{if(id!=null)borraBandeja(id)};
+const bandejaCard=()=>BANDEJA.length?`<h2>Movimientos del banco por revisar <span class="pill warn">${BANDEJA.length}</span></h2><div class="card">${BANDEJA.map(r=>{const p=r.p;return`<div class="pd"><span class="nm"><b>${p.m?(p.t=='i'?'Abono':'Cargo')+' de '+$$(p.m):'Mensaje sin monto'}</b>${p.cta?` <span class="tag">*${esc(p.cta)}</span>`:''}<br><span class="note">${p.m?fd(p.f)+' · '+esc(p.d):esc(String(r.texto).slice(0,90))}</span></span><span class="row"><button class="b sm" data-a="breg" data-id="${r.id}">Registrar</button><button class="b sm ghost" data-a="bdesc" data-id="${r.id}">Descartar</button></span></div>`}).join('')}<div class="note">Llegan solos desde tu Atajo del iPhone. Revisa la categoría antes de guardar.</div></div>`:'';
 function markItem(it){
   ask((it.t=='i'?'Recibí: ':'Pagué: ')+it.label,()=>[{k:'m',l:'Monto real',t:'number',r:1},{k:'f',l:'Fecha',t:'date',r:1},...(it.t=='i'?[{k:'card',l:'Recibido en',t:'sel',o:[['','Tarjeta de débito / transferencia'],['efe','Efectivo']]}]:[])],{m:it.m,f:today(),card:''},v=>{
     const x={id:uid(),t:it.t,f:v.f,d:it.label,c:it.c,m:num(v.m),card:'',efe:v.card=='efe'||undefined,mk:it.key};const z=dupDe(x);if(z){dupBox([z],[['Cancelar',null],['Guardar de todos modos',()=>{S.tx.push(x);save()}]]);return false}S.tx.push(x);save()});
@@ -660,7 +686,7 @@ const balHero=s=>`<div class="card hero ${s.bal<0?'neg2':''}"><small>Dinero disp
 function vRes(){
   if(ui.det)return vResDet();
   const mm=today().slice(0,7),MA=agg(mm+'-01','9999-12-31'),ents=entsSal(MA),tot=sum(ents,e=>e.v),top=ents.slice(0,8);
-  return balHero(stats(ui.p))+valesCard()+puedesCard()+`<h2>Gastos de ${MES[+mm.slice(5)-1]}</h2><div class="card">${tot>0?`${chips(metodosDe(MA))}${donut(top,tot,'este mes')}<div style="margin-top:8px">${ranking(top,tot,null)}</div>`:'<span class="mut">Aún no hay gastos este mes.</span>'}</div>
+  return balHero(stats(ui.p))+bandejaCard()+valesCard()+puedesCard()+`<h2>Gastos de ${MES[+mm.slice(5)-1]}</h2><div class="card">${tot>0?`${chips(metodosDe(MA))}${donut(top,tot,'este mes')}<div style="margin-top:8px">${ranking(top,tot,null)}</div>`:'<span class="mut">Aún no hay gastos este mes.</span>'}</div>
   <button class="b ghost" data-a="det" style="width:100%">Ver detalle y pendientes</button><button class="b fab" data-a="newtx">+</button>`;
 }
 function vResDet(){
@@ -1232,7 +1258,7 @@ function vCon(){
   <div><small>Gastos</small><b>${$$(A.gasto)}</b><span class="dl">${dlt(A.gasto,P.gasto,true)}</span></div>
   <div><small>Resultado del mes</small><b class="${net<0?'bd':''}">${$$(net)}</b><span class="dl">${A.ing?`Ahorro ${ah}% del ingreso`:dlt(net,pnet,false)}</span></div>
   <div><small>Patrimonio neto hoy</small><b class="${TA-TP<0?'bd':''}">${$$(TA-TP)}</b><span class="dl">Activos ${$$(TA)} · Pasivos ${$$(TP)}</span></div></div></div>
-  <div class="acg">
+  ${bandejaCard()}<div class="acg">
   <div class="acp"><h3>Ingresos y gastos, últimos 6 meses</h3>${chartIE(rows)}<div class="leg"><span><i></i>Ingresos</span><span><i style="background:var(--warn)"></i>Gastos</span></div></div>
   <div class="acp"><h3>Balance general al día de hoy</h3><div class="scr"><table class="tb"><thead><tr><th>Activos</th><th class="n">Importe</th></tr></thead><tbody>${act.map(x=>`<tr><td>${x[0]}</td><td class="n">${$$(x[1])}</td></tr>`).join('')}<tr class="st"><td>Total activos</td><td class="n">${$$(TA)}</td></tr></tbody>
   <thead><tr><th>Pasivos</th><th class="n">Importe</th></tr></thead><tbody>${pas.map(x=>`<tr><td>${x[0]}</td><td class="n">${$$(x[1])}</td></tr>`).join('')}<tr class="st"><td>Total pasivos</td><td class="n">${$$(TP)}</td></tr><tr class="st"><td>Patrimonio neto</td><td class="n ${TA-TP<0?'bd':'gd'}">${$$(TA-TP)}</td></tr></tbody></table></div></div>
@@ -1304,6 +1330,8 @@ document.addEventListener('click',e=>{
       else if(k=='saldo0'){S.cfg.saldo0=+z.x||0;S.cfg.set=true}else if(k=='vsaldo'){S.cfg.vales.saldo0=+z.x||0;S.cfg.vales.desde=today()}else if(k=='vm')S.cfg.vales.m=num(z.x);else if(k=='nombre')S.cfg.nombre=z.x.trim();else S.cfg.inicio=z.x;save()})}
   else if(a=='xls')xls();
   else if(a=='logout')cerrarSesion();
+  else if(a=='breg'){const r=BANDEJA.find(x=>x.id==+id);if(r)editTx(null,r.p,r.id)}
+  else if(a=='bdesc'){if(!el.dataset.s){el.dataset.s=1;el.textContent='¿Seguro?';setTimeout(()=>{if(el.isConnected){delete el.dataset.s;el.textContent='Descartar'}},3000);return}borraBandeja(+id)}
   else if(a=='cft'){ui.cft=v;render()}
   else if(a=='exp')box('Respaldo',JSON.stringify(S),'Copiar',t=>{navigator.clipboard.writeText(t).then(()=>toast('Copiado'),()=>toast('Selecciona el texto y cópialo'))},true);
   else if(a=='imp')box('Pega aquí tu respaldo','','Reemplazar mis datos',t=>{try{const d=JSON.parse(t);if(!d.cfg||!d.tx)throw 0;try{localStorage[K]=JSON.stringify(d)}catch(e){}S=load();save();$('#dlg').close();toast('Datos restaurados')}catch(e){toast('Respaldo no válido')}});
